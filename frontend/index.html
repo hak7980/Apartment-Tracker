@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NYC Apartment Tracker</title>
+
+  <!-- Bootstrap 5 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+  <!-- Bootstrap Icons -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ===== HEADER ===== -->
+<header class="app-header d-flex align-items-center px-4">
+  <div class="d-flex align-items-center gap-3 flex-grow-1">
+    <span class="header-logo"><i class="bi bi-building"></i></span>
+    <div>
+      <h1 class="header-title mb-0">NYC Apartment Tracker</h1>
+      <p class="header-sub mb-0">Listings near 255 E 55th St · &le; $5,300/mo · 1–2 BR</p>
+    </div>
+  </div>
+  <div class="d-flex align-items-center gap-3">
+    <span id="lastUpdated" class="text-muted small"></span>
+    <button id="btnScrape" class="btn btn-primary btn-sm" onclick="triggerScrape()">
+      <i class="bi bi-arrow-repeat"></i> Refresh Listings
+    </button>
+  </div>
+</header>
+
+<!-- ===== SCRAPE PROGRESS BANNER ===== -->
+<div id="scrapeBanner" class="scrape-banner d-none">
+  <div class="d-flex align-items-center gap-3 px-4 py-2">
+    <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+    <span class="fw-semibold">Scraping listings…</span>
+    <span id="scrapeProgress" class="text-muted small"></span>
+  </div>
+</div>
+
+<!-- ===== MAIN LAYOUT ===== -->
+<div class="app-body d-flex">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <h6 class="sidebar-heading"><i class="bi bi-funnel"></i> Filters</h6>
+
+      <!-- Price -->
+      <label class="filter-label">Max Rent</label>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <input type="range" id="filterMaxPrice" class="form-range flex-grow-1"
+               min="1500" max="6000" step="100" value="5300"
+               oninput="updateFilters()" />
+        <span id="filterMaxPriceLabel" class="filter-value">$5,300</span>
+      </div>
+
+      <!-- Bedrooms -->
+      <label class="filter-label">Bedrooms</label>
+      <div class="btn-group w-100 mb-3" role="group" id="bedFilter">
+        <input type="checkbox" class="btn-check" id="bed1" value="1" checked onchange="updateFilters()">
+        <label class="btn btn-outline-primary btn-sm" for="bed1">1 BR</label>
+        <input type="checkbox" class="btn-check" id="bed2" value="2" checked onchange="updateFilters()">
+        <label class="btn btn-outline-primary btn-sm" for="bed2">2 BR</label>
+        <input type="checkbox" class="btn-check" id="bed0" value="0" onchange="updateFilters()">
+        <label class="btn btn-outline-primary btn-sm" for="bed0">Studio</label>
+      </div>
+
+      <!-- Min sqft -->
+      <label class="filter-label">Min Square Footage</label>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <input type="range" id="filterMinSqft" class="form-range flex-grow-1"
+               min="0" max="2000" step="50" value="750"
+               oninput="updateFilters()" />
+        <span id="filterMinSqftLabel" class="filter-value">750 ft²</span>
+      </div>
+
+      <!-- Transit time -->
+      <label class="filter-label">Max Transit Time</label>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <input type="range" id="filterTransit" class="form-range flex-grow-1"
+               min="5" max="45" step="1" value="30"
+               oninput="updateFilters()" />
+        <span id="filterTransitLabel" class="filter-value">30 min</span>
+      </div>
+
+      <!-- Source -->
+      <label class="filter-label">Source</label>
+      <div class="d-flex flex-column gap-1 mb-3" id="sourceFilter">
+        <div class="form-check form-check-sm">
+          <input class="form-check-input" type="checkbox" value="craigslist" id="srcCL" checked onchange="updateFilters()">
+          <label class="form-check-label" for="srcCL"><span class="badge bg-cl">CL</span> Craigslist</label>
+        </div>
+        <div class="form-check form-check-sm">
+          <input class="form-check-input" type="checkbox" value="streeteasy" id="srcSE" checked onchange="updateFilters()">
+          <label class="form-check-label" for="srcSE"><span class="badge bg-se">SE</span> StreetEasy</label>
+        </div>
+        <div class="form-check form-check-sm">
+          <input class="form-check-input" type="checkbox" value="apartments_com" id="srcAC" checked onchange="updateFilters()">
+          <label class="form-check-label" for="srcAC"><span class="badge bg-ac">AC</span> Apartments.com</label>
+        </div>
+        <div class="form-check form-check-sm">
+          <input class="form-check-input" type="checkbox" value="renthop" id="srcRH" checked onchange="updateFilters()">
+          <label class="form-check-label" for="srcRH"><span class="badge bg-rh">RH</span> RentHop</label>
+        </div>
+      </div>
+
+      <!-- Borough -->
+      <label class="filter-label">Borough</label>
+      <select id="filterBorough" class="form-select form-select-sm mb-3" onchange="updateFilters()">
+        <option value="">All Boroughs</option>
+        <option value="Manhattan">Manhattan</option>
+        <option value="Brooklyn">Brooklyn</option>
+        <option value="Queens">Queens</option>
+      </select>
+
+      <!-- Reset -->
+      <button class="btn btn-outline-secondary btn-sm w-100" onclick="resetFilters()">
+        <i class="bi bi-arrow-counterclockwise"></i> Reset Filters
+      </button>
+    </div>
+
+    <!-- Sort -->
+    <div class="sidebar-section">
+      <h6 class="sidebar-heading"><i class="bi bi-sort-down"></i> Sort</h6>
+      <select id="sortBy" class="form-select form-select-sm" onchange="applySortAndRender()">
+        <option value="price_asc">Price: Low → High</option>
+        <option value="price_desc">Price: High → Low</option>
+        <option value="distance_asc">Distance: Nearest First</option>
+        <option value="transit_asc">Transit: Fastest First</option>
+        <option value="sqft_desc">Sqft: Largest First</option>
+        <option value="newest">Newest First</option>
+      </select>
+    </div>
+
+    <!-- Stats -->
+    <div class="sidebar-section">
+      <h6 class="sidebar-heading"><i class="bi bi-graph-up"></i> Stats</h6>
+      <div id="statsBox" class="stats-box">
+        <div class="stat-row"><span>Showing</span><strong id="statShowing">–</strong></div>
+        <div class="stat-row"><span>Total DB</span><strong id="statTotal">–</strong></div>
+        <div class="stat-row"><span>Avg Price</span><strong id="statAvgPrice">–</strong></div>
+        <div class="stat-row"><span>With Coords</span><strong id="statCoords">–</strong></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <main class="main-content flex-grow-1 d-flex flex-column">
+
+    <!-- Toolbar -->
+    <div class="toolbar d-flex align-items-center gap-3 px-4 py-2">
+      <span id="countLabel" class="count-label">0 listings</span>
+      <div class="ms-auto d-flex gap-2">
+        <div class="btn-group" role="group">
+          <button id="btnGrid" class="btn btn-sm btn-view active" onclick="setView('grid')" title="Grid View">
+            <i class="bi bi-grid-3x3-gap"></i>
+          </button>
+          <button id="btnList" class="btn btn-sm btn-view" onclick="setView('list')" title="List View">
+            <i class="bi bi-list-ul"></i>
+          </button>
+          <button id="btnMap" class="btn btn-sm btn-view" onclick="setView('map')" title="Map View">
+            <i class="bi bi-map"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Views -->
+    <div id="viewGrid" class="view-container listings-grid px-4 py-3"></div>
+    <div id="viewList" class="view-container d-none px-4 py-3">
+      <div class="table-responsive">
+        <table class="table table-hover listing-table">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Price</th>
+              <th>Beds/Bath</th>
+              <th>Sqft</th>
+              <th>Neighborhood</th>
+              <th>Transit</th>
+              <th>Walk</th>
+              <th>Source</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="listBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="viewMap" class="view-container d-none">
+      <div id="map" style="width:100%;height:100%;min-height:600px;"></div>
+    </div>
+
+    <!-- Empty state -->
+    <div id="emptyState" class="empty-state d-none">
+      <i class="bi bi-building-slash display-1 text-muted"></i>
+      <h4 class="mt-3">No listings found</h4>
+      <p class="text-muted">Try adjusting your filters or click <strong>Refresh Listings</strong> to scrape new data.</p>
+      <button class="btn btn-primary" onclick="triggerScrape()">
+        <i class="bi bi-arrow-repeat"></i> Scrape Now
+      </button>
+    </div>
+
+  </main>
+</div>
+
+<!-- ===== DETAIL MODAL ===== -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="modalTitle">Apartment Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-0">
+
+        <!-- Photo gallery -->
+        <div id="photoGallery" class="photo-gallery">
+          <div id="photoCarousel" class="carousel slide" data-bs-ride="false">
+            <div class="carousel-inner" id="carouselInner"></div>
+            <button class="carousel-control-prev" type="button" data-bs-target="#photoCarousel" data-bs-slide="prev">
+              <span class="carousel-control-prev-icon"></span>
+            </button>
+            <button class="carousel-control-next" type="button" data-bs-target="#photoCarousel" data-bs-slide="next">
+              <span class="carousel-control-next-icon"></span>
+            </button>
+          </div>
+          <div id="noPhotos" class="no-photos d-none">
+            <i class="bi bi-image text-muted display-3"></i>
+            <p class="text-muted mt-2">No photos available</p>
+          </div>
+        </div>
+
+        <div class="p-4">
+          <!-- Key stats row -->
+          <div class="detail-stats-row mb-4">
+            <div class="detail-stat">
+              <span class="stat-label">Monthly Rent</span>
+              <span class="stat-value price-tag" id="dPrice">–</span>
+            </div>
+            <div class="detail-stat">
+              <span class="stat-label">Bedrooms</span>
+              <span class="stat-value" id="dBeds">–</span>
+            </div>
+            <div class="detail-stat">
+              <span class="stat-label">Bathrooms</span>
+              <span class="stat-value" id="dBaths">–</span>
+            </div>
+            <div class="detail-stat">
+              <span class="stat-label">Square Feet</span>
+              <span class="stat-value" id="dSqft">–</span>
+            </div>
+            <div class="detail-stat">
+              <span class="stat-label">Distance</span>
+              <span class="stat-value" id="dDist">–</span>
+            </div>
+            <div class="detail-stat">
+              <span class="stat-label">Transit</span>
+              <span class="stat-value" id="dTransit">–</span>
+            </div>
+            <div class="detail-stat">
+              <span class="stat-label">Walk</span>
+              <span class="stat-value" id="dWalk">–</span>
+            </div>
+          </div>
+
+          <div class="row g-4">
+            <!-- Left column -->
+            <div class="col-md-7">
+              <div class="detail-block mb-3">
+                <h6 class="detail-block-title"><i class="bi bi-geo-alt"></i> Location</h6>
+                <p id="dAddress" class="mb-1">–</p>
+                <p id="dNeighborhood" class="text-muted small mb-0">–</p>
+              </div>
+
+              <div class="detail-block mb-3">
+                <h6 class="detail-block-title"><i class="bi bi-calendar3"></i> Availability</h6>
+                <p id="dAvailable" class="mb-0">–</p>
+              </div>
+
+              <div class="detail-block mb-3" id="amenitiesBlock">
+                <h6 class="detail-block-title"><i class="bi bi-check2-circle"></i> Amenities</h6>
+                <div id="dAmenities" class="amenity-tags"></div>
+              </div>
+
+              <div class="detail-block mb-3" id="descBlock">
+                <h6 class="detail-block-title"><i class="bi bi-file-text"></i> Description</h6>
+                <p id="dDescription" class="description-text">–</p>
+              </div>
+            </div>
+
+            <!-- Right column: mini map -->
+            <div class="col-md-5">
+              <div class="detail-block">
+                <h6 class="detail-block-title"><i class="bi bi-pin-map"></i> Map</h6>
+                <div id="detailMap" style="height:260px;border-radius:8px;overflow:hidden;"></div>
+                <p class="text-muted small mt-2 mb-0">
+                  <i class="bi bi-star-fill text-warning"></i> = 255 E 55th St (your reference point)
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span id="dSource" class="badge me-auto"></span>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+        <a id="dOriginalLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          <i class="bi bi-box-arrow-up-right"></i> View Original Listing
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
